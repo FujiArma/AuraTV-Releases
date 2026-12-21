@@ -1,0 +1,30 @@
+name: Publish signed AuraTV package
+on:
+  push:
+    branches: [main]
+    paths: [update.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify and publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er .versionName update.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          apk="AuraTV-$version.apk"
+          [[ "$(sha256sum "$apk" | cut -d' ' -f1)" == "$(jq -er .sha256 update.json)" ]]
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: f7b271d62a45a1c3fe244aad3ea2651a749a27f7ef51884299f50cbc64a404c0'
+          jq -er .changes update.json > "$RUNNER_TEMP/notes"
+          printf '\n[Скачать %s](https://github.com/%s/releases/download/v%s/%s) · [Инструкция по установке](https://github.com/%s#readme)\n' "$apk" "$GITHUB_REPOSITORY" "$version" "$apk" "$GITHUB_REPOSITORY" >> "$RUNNER_TEMP/notes"
+          gh release create "v$version" "$apk" update.json --target "$GITHUB_SHA" --latest --title "AuraTV $version" --notes-file "$RUNNER_TEMP/notes"
